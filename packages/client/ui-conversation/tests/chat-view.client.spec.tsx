@@ -458,13 +458,13 @@ describe('ChatView', () => {
     const view = render(<h.ChatView {...h.props} />)
     act(() => { h.setFoldRows(true) })
 
-    // Group header (icon + count) is visible; the member rows are folded away.
-    expect(view.getByText('3 项操作')).toBeTruthy()
+    // Group header (work label) is visible; the member rows are folded away.
+    expect(view.getByText('work')).toBeTruthy()
     expect(view.queryByTestId('tool-seat-a')).toBeNull()
     expect(view.queryByTestId('tool-seat-b')).toBeNull()
 
     // Expand the group once → the member rows appear (each still a collapsed row).
-    fireEvent.click(view.getByText('3 项操作').closest('[data-disclosure-row]') as HTMLElement)
+    fireEvent.click(view.getByText('work').closest('[data-disclosure-row]') as HTMLElement)
     expect(view.getByTestId('tool-seat-a').textContent).toBe('bash:a')
     expect(view.getByTestId('tool-seat-b').textContent).toBe('bash:b')
   })
@@ -482,13 +482,13 @@ describe('ChatView', () => {
     act(() => { h.setFoldRows(true) })
 
     // Running: no fold header; the member rows are all visible.
-    expect(view.queryByText('3 项操作')).toBeNull()
+    expect(view.queryByText('work')).toBeNull()
     expect(view.getByTestId('tool-seat-a').textContent).toBe('bash:a')
     expect(view.getByTestId('tool-seat-b').textContent).toBe('bash:b')
 
     // Turn settles → the group folds behind its header.
     act(() => { h.set({ running: false }) })
-    expect(view.getByText('3 项操作')).toBeTruthy()
+    expect(view.getByText('work')).toBeTruthy()
     expect(view.queryByTestId('tool-seat-a')).toBeNull()
   })
 
@@ -502,12 +502,26 @@ describe('ChatView', () => {
 
     // The process (reasoning + tool) folds into one group; the result is the
     // only standalone content row and stays visible.
-    expect(view.getByText('2 项操作')).toBeTruthy()
+    expect(view.getByText('work')).toBeTruthy()
     expect(view.queryByTestId('tool-seat-a')).toBeNull()
     expect(view.getByText('done!')).toBeTruthy()
 
-    fireEvent.click(view.getByText('2 项操作').closest('[data-disclosure-row]') as HTMLElement)
+    fireEvent.click(view.getByText('work').closest('[data-disclosure-row]') as HTMLElement)
     expect(view.getByTestId('tool-seat-a').textContent).toBe('bash:a')
+  })
+
+  it('shows the work duration in the folded group header', () => {
+    const reasoning = (seq: number, text: string): AssistantMessageNode => ({
+      kind: 'assistant', seq, time: seq * 1_000, turn: 1, step: 2, blocks: [{ kind: 'reasoning', text }],
+    })
+    const h = makeHarness({
+      nodes: [reasoning(2, 'why'), toolResult(3, 'a')],
+      turnTimings: new Map([[1, { startTime: 1_000, endTime: 20_000 }]]),
+      turnEnds: new Map([[1, 20]]),
+    })
+    const view = render(<h.ChatView {...h.props} />)
+    act(() => { h.setFoldRows(true) })
+    expect(view.getByText('work · 19秒')).toBeTruthy()
   })
 
   it('renders Host-pending steering at the flow tail and hands off to the durable node', () => {

@@ -127,6 +127,14 @@ function runningTurnStartTime(timeline: ConversationTimelineSnapshot): number | 
   return latest
 }
 
+/** Wall-clock duration of one turn, or null when its boundaries are outside the
+ *  loaded window (no start/end events). Used for the work-group header. */
+function turnDurationMs(timeline: ConversationTimelineSnapshot, turn: number): number | null {
+  const location = timeline.turns.get(turn)
+  if (location === undefined || location.start === undefined || location.end === undefined) return null
+  return Math.max(0, location.end.time - location.start.time)
+}
+
 /** Turn-level model activity label retained across first-token, tool, and streaming phases. */
 function TurnStatus({ startTime, t }: {
   /** The running turn's logged `turn/start` time; null falls back to mount
@@ -465,6 +473,10 @@ export function ChatView({
                 />
               )
             }
+            const durationMs = entry.turn === undefined ? null : turnDurationMs(timeline, entry.turn)
+            const title = durationMs === null
+              ? t('activity.foldWorkLabel')
+              : t('activity.foldWork', { duration: formatRunDuration(durationMs, t) })
             return (
               <GroupFold
                 key={`group:${entry.keys[0] ?? ''}`}
@@ -476,7 +488,7 @@ export function ChatView({
                 // fold/expand flicker between subtasks.
                 folded={foldRows && !running}
                 icon={<IconSparkle16 size={14} />}
-                title={t('activity.foldCount', { count: entry.count })}
+                title={title}
                 state={entry.state}
                 statusLabel={foldRows ? groupStateLabel(entry.state, t) : undefined}
               >

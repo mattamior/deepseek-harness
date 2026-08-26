@@ -40,6 +40,11 @@ function userNode(key: string): ChatNode {
   return { key, kind: 'user', id: key, target: 'chat', data: {} as never, anchorSeq: 0, location: {} as never, visibility: 'visible' } as unknown as ChatNode
 }
 
+/** A non-assistant/tool work row (context injection, compaction, retry, …). */
+function workNode(key: string, kind: ChatNode['kind']): ChatNode {
+  return { key, kind, id: key, target: 'chat', data: {} as never, anchorSeq: 0, location: {} as never, visibility: 'visible' } as unknown as ChatNode
+}
+
 const runningCall = (callId: string) => ({ callId, name: 'bash', argsRaw: '{"command":"ls"}' })
 const okResult = (callId: string) => ({ kind: 'tool-result', callId, call: { name: 'bash', argsRaw: '' }, isError: false })
 const errorResult = (callId: string) => ({ kind: 'tool-result', callId, call: { name: 'bash', argsRaw: '' }, isError: true })
@@ -84,6 +89,12 @@ describe('isActivityNode', () => {
 
   it('rejects non-activity node kinds (user rows)', () => {
     expect(isActivityNode(userNode('u'))).toBe(false)
+  })
+
+  it('classifies context, compaction, retry and unknown rows as foldable work', () => {
+    for (const kind of ['context', 'compaction', 'model-retry', 'unknown'] as const) {
+      expect(isActivityNode(workNode(kind, kind))).toBe(true)
+    }
   })
 
   it('rejects an assistant-step with no reasoning rows', () => {
@@ -159,6 +170,39 @@ describe('buildFlow', () => {
     const flow = buildFlow(['a', 'b'], store(nodes))
     const state = (flow[0] as { state: GroupFoldState }).state
     expect(state).toBe('error')
+  })
+
+  it('folds injected-context rows into the same single work group', () => {
+    const nodes = [
+      workNode('ctx', 'context'),
+      toolNode('a', okResult('a')),
+      assistantNode('r', [{ kind: 'reasoning', text: 'think' }]),
+    ]
+    const flow = buildFlow(['ctx', 'a', 'r'], store(nodes))
+    // One group; context contributes no count but joins the run.
+    expect(flow).toEqual([{ kind: 'group', keys: ['ctx', 'a', 'r'], count: 2, state: 'ok' }])
+  })
+
+  it('keeps the closing answer, user row and turn footer outside the single group', () => {
+    const nodes = [
+      workNode('ctx', 'context'),
+      toolNode('a', okResult('a')),
+      assistantNode('answer', [{ kind: 'text', text: '结果' }], 'settled', 42),
+      turnTailNode('tail', 42),
+    ]
+    const closing = collectClosingKeys(['ctx', 'a', 'answer', 'tail'], store(nodes))
+    const flow = buildFlow(['ctx', 'a', 'answer', 'tail'], store(nodes), undefined, closing)
+    expect(flow).toEqual([
+      { kind: 'group', keys: ['ctx', 'a'], count: 1, state: 'ok' },
+      { kind: 'node', key: 'answer' },
+      { kind: 'node', key: 'tail' },
+    ])
+  })
+
+  it('captures the owning turn from a member location', () => {
+    const node = { ...toolNode('a', okResult('a')), location: { kind: 'turn', turn: { turn: 3 } } }
+    const flow = buildFlow(['a'], store([node as unknown as ChatNode]))
+    expect(flow).toEqual([{ kind: 'group', keys: ['a'], count: 1, state: 'ok', turn: 3 }])
   })
 })
 

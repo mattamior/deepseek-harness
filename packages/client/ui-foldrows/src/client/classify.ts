@@ -15,10 +15,17 @@ function isSettledTool(block: ToolCallBlock): block is Extract<ToolCallBlock, { 
   return 'kind' in block
 }
 
-/** Whether a node renders only process rows (Think/reasoning + tool-call). */
+/** Whether a node is a foldable "work" row (process + injected context +
+ *  compaction + retry) vs a visible boundary (user/steering, turn footer,
+ *  failure notice, or the turn's closing answer — the latter is excluded by the
+ *  conversation's buildFlow, not here). */
 export function isActivityNode(node: ChatNode): boolean {
   switch (node.kind) {
     case 'tool-call':
+    case 'context':
+    case 'compaction':
+    case 'model-retry':
+    case 'unknown':
       return true
     case 'assistant-step': {
       const data = node.data

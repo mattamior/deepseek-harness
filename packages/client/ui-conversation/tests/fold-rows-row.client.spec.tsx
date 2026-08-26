@@ -47,7 +47,7 @@ describe('FoldRowsRow', () => {
   it('renders the title/description and defaults to Off', () => {
     mount()
     expect(screen.getByText('Fold thinking & tool rows')).toBeDefined()
-    expect(screen.getByText('Group consecutive thinking and tool rows behind one collapsible header')).toBeDefined()
+    expect(screen.getByText('Fold every work row before the result into one group, leaving the result and one header')).toBeDefined()
     const toggle = screen.getByRole('switch')
     expect(toggle.getAttribute('aria-checked')).toBe('false')
     expect(screen.getByText('Off')).toBeDefined()

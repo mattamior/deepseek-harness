@@ -10,28 +10,34 @@ import { isSettledTool } from '../contract/chat-nodes.ts'
 
 export type { GroupFoldState }
 
-/** One ordered chat-flow entry: a single node, or a folded run of activity rows. */
+/** One ordered chat-flow entry: a single node, or a folded run of work rows. */
 export type FlowEntry =
   | { kind: 'node'; key: string }
-  | { kind: 'group'; keys: string[]; count: number; state: GroupFoldState }
+  | { kind: 'group'; keys: string[]; count: number; state: GroupFoldState; turn?: number }
 
 /**
- * Whether a chat node renders only activity rows (Think/reasoning + tool-call)
- * so it may fold into a content group. A streaming assistant-step (live tail)
- * stays visible; a step carrying no reasoning/tool content (a pure prose answer)
- * is not activity. The turn's closing answer is excluded from folding by
- * collectClosingKeys, not by this predicate.
+ * Whether a chat node is a foldable "work" row — everything that renders as
+ * part of the agent's process and should collapse behind the turn's single
+ * work group: tool calls, working/Think assistant-steps, injected context,
+ * automatic compaction markers, and retry chains. Boundary rows stay visible:
+ * user and steering messages, manual commands, the turn footer, terminal
+ * failure notices, and the turn's closing answer (excluded separately by
+ * collectClosingKeys). A streaming assistant-step (live tail) stays visible.
  */
 export function isActivityNode(node: ChatNode): boolean {
   switch (node.kind) {
     case 'tool-call':
+    case 'context':
+    case 'compaction':
+    case 'model-retry':
+    case 'unknown':
       return true
     case 'assistant-step': {
       const data = node.data
       if (data.status === 'running') return false
       // A working step executes tools: DSH emits [reasoning, text, tool-call]
-      // per working step. Fold it with the surrounding tool rows so the
-      // finished turn collapses to one group and the final answer stands out.
+      // per working step. Fold it with the surrounding rows so the finished
+      // turn collapses to one group and the final answer stands out.
       if (data.blocks.some(block => block.kind === 'tool-call')) return true
       // Any reasoning content is process (a Think row), including a think step
       // that narrates alongside its reasoning ([reasoning, text] with no tool).
@@ -44,6 +50,12 @@ export function isActivityNode(node: ChatNode): boolean {
   }
 }
 
+/** Turn number a chat node lives in, read off its engine location. */
+function nodeTurn(node: ChatNode): number | undefined {
+  const location = node.location
+  return location.kind === 'turn' || location.kind === 'step' ? location.turn.turn : undefined
+}
+
 /**
  * Fold-behavior contribution: the classification semantics that decide which
  * chat nodes are "activity rows" (Think + tool-call) and how a folded run is
@@ -52,7 +64,7 @@ export function isActivityNode(node: ChatNode): boolean {
  * below is the built-in semantics.
  */
 export interface FoldActivityContribution {
-  /** Whether a node renders only activity rows and may fold into a group. */
+  /** Whether a node is a foldable work row (may join the turn's work group). */
   isActivity(node: ChatNode): boolean
   /** Number of rows an activity node contributes to its group. */
   rowCount(node: ChatNode): number
@@ -127,7 +139,9 @@ export function collectClosingKeys(
   return keys
 }
 
-/** Fold consecutive activity nodes into groups; others stay individual nodes. */
+/** Fold the work rows preceding each turn's closing answer into one group;
+ *  boundary rows (user/steering, turn footer, failure notices, closing answer)
+ *  stay individual nodes. */
 export function buildFlow(
   order: readonly string[],
   nodeStore: ChatNodeStore,
@@ -135,7 +149,7 @@ export function buildFlow(
   closingKeys: ReadonlySet<string> = EMPTY_CLOSING_KEYS,
 ): FlowEntry[] {
   const entries: FlowEntry[] = []
-  let group: { keys: string[]; count: number; state: GroupFoldState } | null = null
+  let group: { keys: string[]; count: number; state: GroupFoldState; turn?: number } | null = null
   const flush = () => {
     if (group !== null) {
       entries.push({ kind: 'group', ...group })
@@ -145,15 +159,21 @@ export function buildFlow(
   for (const key of order) {
     const raw = nodeStore.get(key)
     const node = raw as ChatNode | undefined
-    // Only a non-closing activity node joins a group. Everything else — the
-    // turn's closing answer (kept visible regardless of shape), non-activity
-    // rows, and undefined nodes — is a standalone node, so the result stays
-    // outside the collapsed process.
+    // Only a non-closing work node joins a group. Everything else — the turn's
+    // closing answer (kept visible regardless of shape), boundary rows (user,
+    // steering, turn footer, failure notices), and undefined nodes — is a
+    // standalone node, so the result stays outside the collapsed process.
     if (node !== undefined && !closingKeys.has(key) && contribution.isActivity(node)) {
       if (group === null) group = { keys: [], count: 0, state: 'ok' }
       group.keys.push(key)
       group.count += contribution.rowCount(node)
       group.state = worseState(group.state, contribution.state(node))
+      // Capture the owning turn (for the work-duration header) from the first
+      // member whose engine location resolves a turn number.
+      if (group.turn === undefined) {
+        const turn = nodeTurn(node)
+        if (turn !== undefined) group.turn = turn
+      }
     } else {
       flush()
       entries.push({ kind: 'node', key })
