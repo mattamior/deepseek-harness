@@ -34,8 +34,16 @@ export type {
   ConversationHeaderLineageOwnerProps, ConversationSessionHeaderInjected, ConversationSessionInjected,
   ConversationSlotProps, ConvViewOwnerProps,
   ConvViewProps, DetailsInjected, DetailsSlotProps, DetailsToolOwnerProps, EmptyWorkspaceOwnerProps, HeroBrandMarkOwnerProps,
-  MessageImagesOwnerProps, MessageImagesProps, RenderMessageImages, TurnTailOwnerProps, UseChatNodeTurnData,
+  FoldRowsBehavior, MessageImagesOwnerProps, MessageImagesProps, RenderMessageImages, TurnTailOwnerProps, UseChatNodeTurnData,
 } from './contract/slots.ts'
+// The fold-rows behavior seam: the activity classification a plugin supplies,
+// so the fold feature can live outside the conversation plugin.
+export { DEFAULT_FOLD_CONTRIBUTION, activityRowCount, activityState, buildFlow, isActivityNode } from './chat/flow-grouping.ts'
+export type { FlowEntry, FoldActivityContribution } from './chat/flow-grouping.ts'
+// The self-contained fold-rows plugin unit (the extracted feature), exported so
+// a host/test can mount it alongside the conversation plugin.
+export { apply as applyFoldRows, inject as injectFoldRows } from './plugin-foldrows/index.ts'
+export type { FoldRowsSettings } from './plugin-foldrows/settings.ts'
 // Export discipline: packages/client/AGENTS.md.
 
 declare module '@deepseek-ai/cordis' {

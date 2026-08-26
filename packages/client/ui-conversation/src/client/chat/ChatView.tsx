@@ -15,8 +15,10 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ConversationTimelineSnapshot } from '@deepseek-ai/dsh-client-runtime/client'
-import { Button, IconChevronDownOutline14, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, GroupFold, IconChevronDownOutline14, IconSparkle16, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { GroupFoldState } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ChatViewSlotProps, RenderMessageImages } from '../contract/slots.ts'
+import { buildFlow, collectClosingKeys } from './flow-grouping.ts'
 import { PendingSteeringBubble } from './MessageItem.tsx'
 import { ChatNodeSeat } from './ChatNodeSeat.tsx'
 import { formatRunDuration } from './message-chrome.ts'
@@ -107,6 +109,16 @@ function isFolderOpenPath(path: string): boolean {
   return path === '.'
 }
 
+/** Visually-hidden run-state text for the folded group header's assistive tech. */
+function groupStateLabel(state: GroupFoldState, t: ChatViewSlotProps['t']): string {
+  switch (state) {
+    case 'running': return t('row.running')
+    case 'error': return t('row.failed')
+    case 'stopped': return t('row.stopped')
+    default: return ''
+  }
+}
+
 function runningTurnStartTime(timeline: ConversationTimelineSnapshot): number | null {
   let latest: number | null = null
   for (const turn of timeline.turns.values()) {
@@ -157,12 +169,17 @@ function TurnStatus({ startTime, t }: {
  */
 export function ChatView({
   useSession, useSessions, useStore, renderSlot, sessionId, openFile, loadOlder, loadImage, inspectCall, chatScroll, forkAt,
-  fileMentions, t,
+  fileMentions, useFoldRows, foldContribution, t,
 }: ChatViewSlotProps) {
   const order = useSession(s => s.chat.order)
   const nodeStore = useSession(s => s.chat.nodes)
   const timeline = useSession(s => s.chat.timeline)
   const inbox = useSession(s => s.queue)
+  // Fold the consecutive activity rows behind one content group (opt-in).
+  const foldRows = useFoldRows(value => value)
+  const flow = useMemo(() =>
+    buildFlow(order, nodeStore, foldContribution, collectClosingKeys(order, nodeStore)),
+  [order, nodeStore, foldContribution])
   // Workspace root off the session list row: path summaries display relative to it.
   const cwd = useSessions(s => s.byId[sessionId]?.cwd)
   const running = useSession(s => s.running)
@@ -429,22 +446,59 @@ export function ChatView({
               </button>
             </div>
           )}
-          {order.map(nodeKey => (
-            <ChatNodeSeat
-              key={nodeKey}
-              nodeKey={nodeKey}
-              useSession={useSession}
-              selectedCallId={selectedCallId}
-              cwd={cwd}
-              openFile={requestOpenFile}
-              inspectCall={inspectCall}
-              forkAt={forkAt}
-              renderMessageImages={renderMessageImages}
-              fileMentions={fileMentions}
-              renderSlot={renderSlot}
-              t={t}
-            />
-          ))}
+          {flow.map((entry) => {
+            if (entry.kind === 'node') {
+              return (
+                <ChatNodeSeat
+                  key={entry.key}
+                  nodeKey={entry.key}
+                  useSession={useSession}
+                  selectedCallId={selectedCallId}
+                  cwd={cwd}
+                  openFile={requestOpenFile}
+                  inspectCall={inspectCall}
+                  forkAt={forkAt}
+                  renderMessageImages={renderMessageImages}
+                  fileMentions={fileMentions}
+                  renderSlot={renderSlot}
+                  t={t}
+                />
+              )
+            }
+            return (
+              <GroupFold
+                key={`group:${entry.keys[0] ?? ''}`}
+                // While the agent is running a turn, show the process rows
+                // (stay expanded); once the turn settles past the final
+                // result, fold each activity group. Gating on the whole-turn
+                // running signal (not a group's own running state) keeps the
+                // process visible for the whole execution and stops the
+                // fold/expand flicker between subtasks.
+                folded={foldRows && !running}
+                icon={<IconSparkle16 size={14} />}
+                title={t('activity.foldCount', { count: entry.count })}
+                state={entry.state}
+                statusLabel={foldRows ? groupStateLabel(entry.state, t) : undefined}
+              >
+                {entry.keys.map(nodeKey => (
+                  <ChatNodeSeat
+                    key={nodeKey}
+                    nodeKey={nodeKey}
+                    useSession={useSession}
+                    selectedCallId={selectedCallId}
+                    cwd={cwd}
+                    openFile={requestOpenFile}
+                    inspectCall={inspectCall}
+                    forkAt={forkAt}
+                    renderMessageImages={renderMessageImages}
+                    fileMentions={fileMentions}
+                    renderSlot={renderSlot}
+                    t={t}
+                  />
+                ))}
+              </GroupFold>
+            )
+          })}
           {/* No pending placeholders: questions (ui-user-questions) and approvals
               (ApprovalPanel) both take over the composer, so a flow card would
               double-render the same wait. */}

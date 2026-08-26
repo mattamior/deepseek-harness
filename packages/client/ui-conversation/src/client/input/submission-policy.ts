@@ -9,7 +9,7 @@ import {
 import type {
   BusyEnterBehavior, ComposerSubmitGesture, InputSubmitMode,
 } from '../contract/composer-submission.ts'
-import { BUSY_ENTER_FIELD, DEFAULT_BUSY_ENTER_BEHAVIOR } from '../../submission-settings.ts'
+import { BUSY_ENTER_FIELD, DEFAULT_BUSY_ENTER_BEHAVIOR, FOLD_ROWS_FIELD } from '../../submission-settings.ts'
 import type { ConversationSettings } from '../../submission-settings.ts'
 
 export { DEFAULT_BUSY_ENTER_BEHAVIOR } from '../../submission-settings.ts'
@@ -22,6 +22,8 @@ export { DEFAULT_BUSY_ENTER_BEHAVIOR } from '../../submission-settings.ts'
 export class ComposerSubmissionPolicy {
   /** Reactive preference source for the Settings row. */
   readonly busyEnter: SnapshotStore<BusyEnterBehavior> = createSnapshotStore(DEFAULT_BUSY_ENTER_BEHAVIOR)
+  /** Reactive preference source for folding consecutive reasoning/tool rows into one group. */
+  readonly foldRows: SnapshotStore<boolean> = createSnapshotStore(false)
   private readonly host: SettingsScope<ConversationSettings> | undefined
 
   /**
@@ -68,12 +70,24 @@ export class ComposerSubmissionPolicy {
   }
 
   /**
+   * Change the fold-rows preference; the live value publishes before the
+   * durable write starts.
+   * @param active - whether consecutive reasoning/tool rows fold into a group.
+   */
+  setFoldRows(active: boolean): void {
+    if (this.foldRows.getSnapshot() === active) return
+    this.foldRows.set(active)
+    void this.host?.set(FOLD_ROWS_FIELD, active)
+  }
+
+  /**
    * Adopt the scope's accepted durable behavior without writing it back.
    * @param host - the constructor-narrowed scope driving this adoption.
    */
   private adopt(host: SettingsScope<ConversationSettings>): void {
     const section = host.getSnapshot().value
-    if (section === undefined || this.busyEnter.getSnapshot() === section.busyEnter) return
-    this.busyEnter.set(section.busyEnter)
+    if (section === undefined) return
+    if (this.busyEnter.getSnapshot() !== section.busyEnter) this.busyEnter.set(section.busyEnter)
+    if (this.foldRows.getSnapshot() !== section.foldRows) this.foldRows.set(section.foldRows)
   }
 }

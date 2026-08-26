@@ -61,12 +61,12 @@ export function DisclosureRow({
     ? (
       <>
         <span className={css.iconIdle}>{icon}</span>
-        <IconChevronDownOutline14 className={clsx(chevronClassName, css.chevronHover)} />
+        <IconChevronDownOutline14 className={clsx(css.chevron, chevronClassName, css.chevronHover)} />
       </>
     )
     : icon
   const leading = open
-    ? <IconChevronDownOutline14 className={chevronClassName} />
+    ? <IconChevronDownOutline14 className={clsx(css.chevron, chevronClassName)} />
     : collapsedLeading
 
   return (

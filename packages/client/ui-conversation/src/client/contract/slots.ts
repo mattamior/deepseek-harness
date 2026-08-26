@@ -7,7 +7,7 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-slots'
 import type {
   CommandNode, CompactionSummaryNode, ConversationSnapshot, ConversationTurnDataMap,
-  ObservableSnapshot, PendingInteraction, PendingWait, SessionId, ToolCallBlock,
+  ObservableSnapshot, PendingInteraction, PendingWait, SessionId, SnapshotStore, ToolCallBlock,
   TurnLocation, WorkspaceId,
 } from '@deepseek-ai/dsh-client-runtime/client'
 import type { MarkdownFileMentions } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -20,6 +20,7 @@ import type {
 import type { createChatStore } from '../stores.ts'
 import type { ComposerSubmitGesture, InputSubmitMode } from './composer-submission.ts'
 import type { ChatNode, ChatNodeKind } from './chat-nodes.ts'
+import type { FoldActivityContribution } from '../chat/flow-grouping.ts'
 import type { CallId, SelectionTarget, ViewTab } from './views.ts'
 
 /** Browser-owned image that has not crossed the durable host boundary. */
@@ -366,10 +367,64 @@ export interface ChatFileMentions {
   forClosing(owner: TurnTailOwnerProps): MarkdownFileMentions | undefined
 }
 
+/**
+ * Fold-rows behavior supplied by a fold-rows plugin via the optional service
+ * (`ctx.get('foldRowsBehavior')`). The plugin owns the persistent fold
+ * preference and the classification that marks nodes as process rows — so the
+ * whole feature can live outside the conversation plugin. Absent the service,
+ * {@link FoldActivityContribution}'s built-in default is used.
+ */
+export interface FoldRowsBehavior {
+  /** Persistent fold preference (default OFF). */
+  store: SnapshotStore<boolean>
+  /** The activity classification/aggregation the chat view applies. */
+  contribution: FoldActivityContribution
+}
+
+/**
+ * The conversation plugin's built-in (base) fold-rows service. Exposes the live
+ * preference store plus the persisting setter, so an enhanced fold-rows plugin
+ * can compose on the base toggle (`base && enhanced`), auto-enable it, and have
+ * that survive a reload.
+ */
+export interface BaseFoldRowsService {
+  /** Live base fold-rows preference (write-through). */
+  store: SnapshotStore<boolean>
+  /** Persist the base fold-rows preference (live value + durable write). */
+  setFoldRows: (active: boolean) => void
+}
+
 declare module '@deepseek-ai/cordis' {
   interface Context {
     /** Prose file-mention provider (ui-deliverables); reach via ctx.get — optional. */
     chatFileMentions: ChatFileMentions
+    /**
+     * Fold-rows behavior injected by a fold-rows plugin. Reached via `ctx.get`
+     * (optional-service convention): when a plugin declares this service it owns
+     * both the fold preference store and the activity classification; absent, the
+     * conversation plugin falls back to its built-in defaults. Because `get` is
+     * resolved eagerly at apply time, a provider that composes in later only
+     * takes effect after reload.
+     */
+    foldRowsBehavior: FoldRowsBehavior
+    /**
+     * The built-in (base) fold-rows service, provided by the conversation
+     * plugin. An enhanced fold-rows plugin reads this via `ctx.get`
+     * (optional-service convention) to compose its own behavior on the base
+     * toggle, e.g. `effective = base && enhanced`. The `setFoldRows` setter
+     * persists the base preference (live value + durable write), so an enhanced
+     * plugin can auto-enable the base toggle and have it survive a reload.
+     * Absent it, an enhanced plugin treats the base as enabled.
+     */
+    baseFoldRows: BaseFoldRowsService
+    /**
+     * Base fold-rows lock, a conversation-owned snapshot store the enhanced
+     * plugin sets true while its own switch is on. While locked, the base
+     * toggle cannot be turned off (the base row ignores an "off" click), so the
+     * dependent pair never lands in "enhanced on but base off" — the state
+     * where enhanced folding would silently do nothing.
+     */
+    baseFoldRowsLock: SnapshotStore<boolean>
   }
 }
 
@@ -751,6 +806,22 @@ export interface ChatViewInjected {
   /** Selection write + details panel opening in one gesture (store action + layout orchestration). */
   openDetails: (target: SelectionTarget) => void
   /**
+   * Bound sources supplied to the chat view. The fold preference arrives as a
+   * selector hook (`useFoldRows`) via {@link InjectFace}: the view subscribes
+   * so a settings change re-lays the flow live.
+   */
+  hooks: {
+    /** Whether consecutive reasoning/tool rows fold into one content group. */
+    foldRows: SnapshotStore<boolean>
+  }
+  /**
+   * Activity classification the chat view uses to build the folded flow.
+   * Supplied by the conversation plugin from the optional `foldRowsBehavior`
+   * service; falls back to the built-in default when a fold-rows plugin is
+   * absent (or did not declare a service).
+   */
+  foldContribution?: FoldActivityContribution
+  /**
    * Open a tool-arg filesystem path with the host OS default application
    * (relative paths resolve against the session cwd). Always returns a
    * promise: fulfills when the Host opens the path, rejects when it cannot
@@ -788,7 +859,7 @@ export interface ChatViewInjected {
 export type ChatViewSlotProps =
   PropsRuntime<'conversation.view'>
   & PropsRenderSlots<'conversation.chat.node' | 'conversation.message.images'>
-  & PropsStore<ChatStore> & ChatViewInjected & PropsLocale<'conversation'>
+  & PropsStore<ChatStore> & InjectFace<ChatViewInjected> & PropsLocale<'conversation'>
 
 /** Full props of the attachment plugin's composer entry. */
 export type ComposerAttachmentsProps =

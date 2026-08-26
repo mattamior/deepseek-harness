@@ -2,7 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { resolveSlotLabel, type BoundActions } from '@deepseek-ai/dsh-client-ui-slots'
 import {
-  resolveWorkspacePath, type ISessions, type SessionId,
+  createSnapshotStore, resolveWorkspacePath, type ISessions, type SessionId,
 } from '@deepseek-ai/dsh-client-runtime/client'
 // Type-only: the ctx.settingsScope Context merge. Cross-plugin collaboration
 // goes through the service, never a value import (client bundle purity gate).
@@ -27,7 +27,10 @@ import { ComposerSubmissionPolicy } from './input/submission-policy.ts'
 import { InputBar } from './skeleton/InputBar.tsx'
 import { EnterBehaviorRow } from './settings/EnterBehaviorRow.tsx'
 import type { EnterBehaviorRowInjected } from './settings/EnterBehaviorRow.tsx'
+import { FoldRowsRow } from './settings/FoldRowsRow.tsx'
+import type { FoldRowsRowInjected } from './settings/FoldRowsRow.tsx'
 import { ChatView } from './chat/ChatView.tsx'
+import { DEFAULT_FOLD_CONTRIBUTION } from './chat/flow-grouping.ts'
 import { StatsLine } from './chat/StatsLine.tsx'
 import { ApprovalPanel } from './skeleton/ApprovalPanel.tsx'
 import { todoDockEntry } from './skeleton/TodoPanel.tsx'
@@ -133,6 +136,18 @@ export function apply(ctx: Context): void {
   const submissionPolicy = new ComposerSubmissionPolicy(
     ctx.settingsScope.bind<ConversationSettings>({ namespace: CONVERSATION_SETTINGS_NAMESPACE }),
   )
+  // Expose the base fold-rows service so an enhanced fold-rows plugin can
+  // compose its behavior on it (`effective = base && enhanced`), auto-enable
+  // the base toggle, and persist that across a reload. Optional op: consumers
+  // reach it via ctx.get and treat absence as "base enabled".
+  ctx.provide('baseFoldRows', {
+    store: submissionPolicy.foldRows,
+    setFoldRows: (active) => { submissionPolicy.setFoldRows(active) },
+  })
+  // Base fold-rows lock: an enhanced plugin sets this true while its own switch
+  // is on, so the base toggle cannot be turned off (see the row guard below).
+  const baseFoldRowsLock = createSnapshotStore(false)
+  ctx.provide('baseFoldRowsLock', baseFoldRowsLock)
 
   ctx.slots.inject('settings.general.item', () => ctx.slots.register({
     name: 'settings.general.item',
@@ -144,6 +159,26 @@ export function apply(ctx: Context): void {
       setBusyEnter: (behavior) => { submissionPolicy.setBusyEnter(behavior) },
     }),
   }, EnterBehaviorRow))
+
+  ctx.slots.inject('settings.general.item', () => ctx.slots.register({
+    name: 'settings.general.item',
+    id: 'fold-rows',
+    order: 30,
+    locale: NS,
+    inject: (): FoldRowsRowInjected => ({
+      hooks: {
+        foldRows: submissionPolicy.foldRows,
+        locked: baseFoldRowsLock,
+      },
+      setFoldRows: (active) => {
+        // While the enhanced plugin holds the lock, the base toggle cannot be
+        // turned off — the dependent pair must never sit at "enhanced on but
+        // base off", where enhanced folding would silently do nothing.
+        if (active === false && baseFoldRowsLock.getSnapshot()) return
+        submissionPolicy.setFoldRows(active)
+      },
+    }),
+  }, FoldRowsRow))
 
   // Chat semantic reader positions by session, surviving view switches and
   // width reflow when the tab ring remounts the view. Deliberately not
@@ -391,7 +426,15 @@ export function apply(ctx: Context): void {
     inject: (sessionId: SessionId, actions: BoundActions<typeof chatStore>): ChatViewInjected => {
       const conversation = concreteConversation(ctx)
       const scoped = scopedConversation(sessions, sessionId)
+      // A fold-rows plugin can own the fold pref + activity classification via
+      // the optional `foldRowsBehavior` service; absent it, fall back to the
+      // built-in fold store (submissionPolicy) and default classification.
+      const foldBehavior = ctx.get('foldRowsBehavior')
+      const foldStore = foldBehavior?.store ?? submissionPolicy.foldRows
+      const foldContribution = foldBehavior?.contribution ?? DEFAULT_FOLD_CONTRIBUTION
       return {
+        hooks: { foldRows: foldStore },
+        foldContribution,
         openDetails: (target) => {
           actions.select(target)
           layout.openDetails()
