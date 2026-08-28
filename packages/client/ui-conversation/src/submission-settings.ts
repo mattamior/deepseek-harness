@@ -20,6 +20,9 @@ export type BusyEnterBehavior = typeof BUSY_ENTER_BEHAVIORS[number]
 /** Default preserves Enter-as-Queue for running conversations. */
 export const DEFAULT_BUSY_ENTER_BEHAVIOR: BusyEnterBehavior = 'queue'
 
+/** Default folds consecutive reasoning/tool rows behind one work group. */
+export const DEFAULT_FOLD_ROWS = true
+
 /** Durable conversation section shared by the Host schema and the browser scope. */
 export interface ConversationSettings {
   /** Delivery mode for plain Enter while the addressed agent is busy. */
@@ -31,5 +34,5 @@ export interface ConversationSettings {
 /** Durable conversation schema; also the wire envelope the browser scope validates against. */
 export const ConversationSettingsSchema: z<ConversationSettings> = z.object({
   [BUSY_ENTER_FIELD]: z.union([...BUSY_ENTER_BEHAVIORS]).default(DEFAULT_BUSY_ENTER_BEHAVIOR),
-  [FOLD_ROWS_FIELD]: z.boolean().default(false),
+  [FOLD_ROWS_FIELD]: z.boolean().default(DEFAULT_FOLD_ROWS),
 })

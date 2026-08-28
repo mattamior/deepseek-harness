@@ -9,7 +9,7 @@ import {
 import type {
   BusyEnterBehavior, ComposerSubmitGesture, InputSubmitMode,
 } from '../contract/composer-submission.ts'
-import { BUSY_ENTER_FIELD, DEFAULT_BUSY_ENTER_BEHAVIOR, FOLD_ROWS_FIELD } from '../../submission-settings.ts'
+import { BUSY_ENTER_FIELD, DEFAULT_BUSY_ENTER_BEHAVIOR, DEFAULT_FOLD_ROWS, FOLD_ROWS_FIELD } from '../../submission-settings.ts'
 import type { ConversationSettings } from '../../submission-settings.ts'
 
 export { DEFAULT_BUSY_ENTER_BEHAVIOR } from '../../submission-settings.ts'
@@ -23,7 +23,7 @@ export class ComposerSubmissionPolicy {
   /** Reactive preference source for the Settings row. */
   readonly busyEnter: SnapshotStore<BusyEnterBehavior> = createSnapshotStore(DEFAULT_BUSY_ENTER_BEHAVIOR)
   /** Reactive preference source for folding consecutive reasoning/tool rows into one group. */
-  readonly foldRows: SnapshotStore<boolean> = createSnapshotStore(false)
+  readonly foldRows: SnapshotStore<boolean> = createSnapshotStore(DEFAULT_FOLD_ROWS)
   private readonly host: SettingsScope<ConversationSettings> | undefined
 
   /**

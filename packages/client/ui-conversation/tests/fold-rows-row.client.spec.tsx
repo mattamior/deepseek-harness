@@ -42,24 +42,24 @@ function mount() {
 }
 
 describe('FoldRowsRow', () => {
-  it('renders the title/description and defaults to Off', () => {
+  it('renders the title/description and defaults to On', () => {
     mount()
     expect(screen.getByText('Fold thinking & tool rows')).toBeDefined()
     expect(screen.getByText('Fold every work row before the result into one group, leaving the result and one header')).toBeDefined()
     const toggle = screen.getByRole('switch')
-    expect(toggle.getAttribute('aria-checked')).toBe('false')
-    expect(screen.getByText('Off')).toBeDefined()
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByText('On')).toBeDefined()
   })
 
-  it('toggles on and follows later preference changes', () => {
+  it('toggles off and follows later preference changes', () => {
     const b = mount()
     fireEvent.click(screen.getByRole('switch'))
-    expect(b.setFoldRows).toHaveBeenCalledWith(true)
-    expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('true')
-    expect(screen.getByText('On')).toBeDefined()
-
-    act(() => { b.policy.setFoldRows(false) })
+    expect(b.setFoldRows).toHaveBeenCalledWith(false)
     expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('false')
     expect(screen.getByText('Off')).toBeDefined()
+
+    act(() => { b.policy.setFoldRows(true) })
+    expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByText('On')).toBeDefined()
   })
 })
