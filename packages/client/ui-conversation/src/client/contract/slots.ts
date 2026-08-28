@@ -7,7 +7,7 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-slots'
 import type {
   CommandNode, CompactionSummaryNode, ConversationSnapshot, ConversationTurnDataMap,
-  ObservableSnapshot, PendingInteraction, PendingWait, SessionId, ToolCallBlock,
+  ObservableSnapshot, PendingInteraction, PendingWait, SessionId, SnapshotStore, ToolCallBlock,
   TurnLocation, WorkspaceId,
 } from '@deepseek-ai/dsh-client-runtime/client'
 import type { MarkdownFileMentions } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -751,6 +751,15 @@ export interface ChatViewInjected {
   /** Selection write + details panel opening in one gesture (store action + layout orchestration). */
   openDetails: (target: SelectionTarget) => void
   /**
+   * Bound sources supplied to the chat view. The fold preference arrives as a
+   * selector hook (`useFoldRows`) via {@link InjectFace}: the view subscribes
+   * so a settings change re-lays the flow live.
+   */
+  hooks: {
+    /** Whether consecutive reasoning/tool rows fold into one content group. */
+    foldRows: SnapshotStore<boolean>
+  }
+  /**
    * Open a tool-arg filesystem path with the host OS default application
    * (relative paths resolve against the session cwd). Always returns a
    * promise: fulfills when the Host opens the path, rejects when it cannot
@@ -788,7 +797,7 @@ export interface ChatViewInjected {
 export type ChatViewSlotProps =
   PropsRuntime<'conversation.view'>
   & PropsRenderSlots<'conversation.chat.node' | 'conversation.message.images'>
-  & PropsStore<ChatStore> & ChatViewInjected & PropsLocale<'conversation'>
+  & PropsStore<ChatStore> & InjectFace<ChatViewInjected> & PropsLocale<'conversation'>
 
 /** Full props of the attachment plugin's composer entry. */
 export type ComposerAttachmentsProps =

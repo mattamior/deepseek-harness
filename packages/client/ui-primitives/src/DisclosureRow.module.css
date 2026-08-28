@@ -39,6 +39,13 @@ button.leading {
   cursor: pointer;
 }
 
+/* The disclosure chevron points down when collapsed ("expand below") and
+   flips up when open ("collapse"). Scoped to this row's own root so the
+   shared disclosure flips for every consumer (tool/Think rows, fold groups). */
+.root[data-open] .chevron {
+  transform: rotate(180deg);
+}
+
 .iconIdle {
   display: inline-flex;
   opacity: 1;

@@ -166,6 +166,9 @@ function makeHarness(init?: Partial<ConversationSnapshot>) {
   // production; the view reads it through the PropsStore useStore share).
   const chat = createChatStore().create()
   const t = makeTranslate(zh, commonZh)
+  // Fold-rows preference source, default off so existing tests are unaffected.
+  const foldStore = createSnapshotStore(false)
+  const setFoldRows = (active: boolean): void => { foldStore.set(active) }
   const toolOwners: Array<{
     callId: string
     toolName: string
@@ -278,6 +281,7 @@ function makeHarness(init?: Partial<ConversationSnapshot>) {
     },
     useStore: bindSnapshotSelector(chat),
     actions: chat.actions,
+    useFoldRows: bindSnapshotSelector(foldStore),
     renderSlot,
     SessionProvider: SessionProviderStub,
     openDetails,
@@ -295,7 +299,7 @@ function makeHarness(init?: Partial<ConversationSnapshot>) {
   const setSelection = (next: SelectionTarget | null): void => { chat.actions.select(next) }
   return {
     set, ChatView, props, openDetails, openFile, loadOlder, inspectCall,
-    chatScroll, forkAt, setSelection, toolOwners,
+    chatScroll, forkAt, setSelection, setFoldRows, toolOwners,
   }
 }
 
@@ -443,6 +447,81 @@ describe('ChatView', () => {
         'fixture:user:1', 'fixture:assistant:2',
         'fixture:tool:a', 'call:a', 'fixture:tool:b', 'call:b',
       ])
+  })
+
+  it('folds consecutive activity rows into one content group when the preference is on', () => {
+    // A settled reasoning-only assistant step is an activity row (no prose).
+    const reasoning = (seq: number, text: string): AssistantMessageNode => ({
+      kind: 'assistant', seq, time: seq * 1_000, turn: 1, step: 2, blocks: [{ kind: 'reasoning', text }],
+    })
+    const h = makeHarness({ nodes: [reasoning(2, 'why'), toolResult(3, 'a'), toolResult(4, 'b')] })
+    const view = render(<h.ChatView {...h.props} />)
+    act(() => { h.setFoldRows(true) })
+
+    // Group header (work label) is visible; the member rows are folded away.
+    expect(view.getByText('work')).toBeTruthy()
+    expect(view.queryByTestId('tool-seat-a')).toBeNull()
+    expect(view.queryByTestId('tool-seat-b')).toBeNull()
+
+    // Expand the group once → the member rows appear (each still a collapsed row).
+    fireEvent.click(view.getByText('work').closest('[data-disclosure-row]') as HTMLElement)
+    expect(view.getByTestId('tool-seat-a').textContent).toBe('bash:a')
+    expect(view.getByTestId('tool-seat-b').textContent).toBe('bash:b')
+  })
+
+  it('keeps process rows expanded for the whole run and folds only once it settles', () => {
+    // While the agent is running, the process sits expanded so it is visible
+    // mid-execution; only when the turn settles past the final result does the
+    // activity group fold. Gating on the whole-turn running signal stops the
+    // fold/expand flicker between subtasks.
+    const reasoning = (seq: number, text: string): AssistantMessageNode => ({
+      kind: 'assistant', seq, time: seq * 1_000, turn: 1, step: 2, blocks: [{ kind: 'reasoning', text }],
+    })
+    const h = makeHarness({ nodes: [reasoning(2, 'why'), toolResult(3, 'a'), toolResult(4, 'b')], running: true })
+    const view = render(<h.ChatView {...h.props} />)
+    act(() => { h.setFoldRows(true) })
+
+    // Running: no fold header; the member rows are all visible.
+    expect(view.queryByText('work')).toBeNull()
+    expect(view.getByTestId('tool-seat-a').textContent).toBe('bash:a')
+    expect(view.getByTestId('tool-seat-b').textContent).toBe('bash:b')
+
+    // Turn settles → the group folds behind its header.
+    act(() => { h.set({ running: false }) })
+    expect(view.getByText('work')).toBeTruthy()
+    expect(view.queryByTestId('tool-seat-a')).toBeNull()
+  })
+
+  it('keeps the final content result visible outside the folded process group', () => {
+    const reasoning = (seq: number, text: string): AssistantMessageNode => ({
+      kind: 'assistant', seq, time: seq * 1_000, turn: 1, step: 2, blocks: [{ kind: 'reasoning', text }],
+    })
+    const h = makeHarness({ nodes: [reasoning(2, 'why'), toolResult(3, 'a'), assistant(4, 'done!')] })
+    const view = render(<h.ChatView {...h.props} />)
+    act(() => { h.setFoldRows(true) })
+
+    // The process (reasoning + tool) folds into one group; the result is the
+    // only standalone content row and stays visible.
+    expect(view.getByText('work')).toBeTruthy()
+    expect(view.queryByTestId('tool-seat-a')).toBeNull()
+    expect(view.getByText('done!')).toBeTruthy()
+
+    fireEvent.click(view.getByText('work').closest('[data-disclosure-row]') as HTMLElement)
+    expect(view.getByTestId('tool-seat-a').textContent).toBe('bash:a')
+  })
+
+  it('shows the work duration in the folded group header', () => {
+    const reasoning = (seq: number, text: string): AssistantMessageNode => ({
+      kind: 'assistant', seq, time: seq * 1_000, turn: 1, step: 2, blocks: [{ kind: 'reasoning', text }],
+    })
+    const h = makeHarness({
+      nodes: [reasoning(2, 'why'), toolResult(3, 'a')],
+      turnTimings: new Map([[1, { startTime: 1_000, endTime: 20_000 }]]),
+      turnEnds: new Map([[1, 20]]),
+    })
+    const view = render(<h.ChatView {...h.props} />)
+    act(() => { h.setFoldRows(true) })
+    expect(view.getByText('work · 19秒')).toBeTruthy()
   })
 
   it('renders Host-pending steering at the flow tail and hands off to the durable node', () => {

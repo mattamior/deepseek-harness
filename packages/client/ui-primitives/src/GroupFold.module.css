@@ -1,0 +1,60 @@
+/* GroupFold: one collapsible header over a run of activity rows. The header
+   rides the shared DisclosureRow chrome (24px single line, icon + count); the
+   expanded content restores the chat column's 16px rhythm between its member
+   rows (which normally come from `.column gap: 16px`). */
+
+.root {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+}
+
+/* Running aggregate: a fixed-width glare band glides over the header row,
+   mirroring ToolRow's running sweep so an in-flight group stays signalling. */
+.root[data-state='running'] .row::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 300px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--dsw-alias-bg-base) 60%, transparent) 55%,
+    transparent 100%
+  );
+  animation: dsh-group-fold-sweep 2.6s ease-out infinite;
+  pointer-events: none;
+}
+
+@keyframes dsh-group-fold-sweep {
+  0% { left: -300px; }
+  90%, 100% { left: 100%; }
+}
+
+/* The member rows, in flow order, with the same vertical rhythm the column
+   gap gives the unfiled flow. Empty flow items self-hide via the conversation
+   column's `.flowItem:empty` rule, so they add no stray gap. */
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.title {
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* Visually hidden run-state text for assistive technology: the StateDot and
+   the sweep are aria-hidden / colour-only, so the label carries the aggregate
+   running/failed/interrupted state to a screen reader. */
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
